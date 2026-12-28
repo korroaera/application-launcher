@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.3 - 2026-12-28
+
+Detection des jeux Steam.
+
+- Bouton **Detecter Steam** : trouve les jeux Steam installes, sur tous les disques
+  (Steam peut avoir plusieurs bibliotheques).
+- Une fenetre liste les jeux trouves avec une **case a cocher** pour chacun :
+  rien n'est ajoute sans ton accord. Les jeux deja dans la liste sont signales.
+- Les jeux se lancent via Steam (`steam://rungameid/...`), sans mot de passe ni connexion.
+- Les outils de Steam (Steamworks Common Redistributables, Proton, ...) sont ignores,
+  ainsi que les jeux en cours de telechargement.
+- Respect de la vie privee : on ne lit que le numero et le nom du jeu.
+  L'identifiant de compte Steam present dans les fichiers n'est ni lu ni garde.
+- Securite : seules les adresses `steam://rungameid/...` peuvent etre lancees depuis la liste.
+- Nouveau module `src/steam_library.py` et nouveaux tests (`tests/test_steam.py`).
+
+Prevu ensuite :
+
+- v0.4 : detection des autres launchers (Epic, Ubisoft Connect, EA app, GOG, Battle.net, Riot, Xbox, ...).
+- v0.5 : detection automatique des applis et jeux (.exe), avec classement jeu / appli / autre.
+- v0.6 : theme et apparence, logo personnalise.
+
 ## v0.2 - 2026-12-28
 
 Sauvegarde de la liste, suppression d'une entree et rangement du projet.
@@ -16,11 +38,6 @@ Sauvegarde de la liste, suppression d'une entree et rangement du projet.
 - `build.bat` : fabrique le .exe d'un double-clic.
 - README reecrit pour etre comprehensible par tout le monde.
 - 16 tests automatiques (11 de plus qu'en v0.1).
-
-Prevu ensuite :
-
-- v0.3 : detection automatique des jeux Steam / Epic.
-- v0.4 : theme et apparence, logo personnalise.
 
 ## v0.1 - 2026-12-28
 

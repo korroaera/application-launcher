@@ -1,7 +1,8 @@
-"""Tests de l'Application Launcher (v0.2).
+"""Tests de l'Application Launcher (v0.3).
 
 Lancer depuis la racine du projet : python -m unittest discover -s tests -v
-Aucun test n'ecrit dans le vrai fichier de sauvegarde de l'utilisateur.
+Aucun test n'ecrit dans le vrai fichier de sauvegarde de l'utilisateur,
+et aucun test ne lance un vrai jeu.
 """
 
 import json
@@ -11,10 +12,14 @@ import time
 import tkinter as tk
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import launcher  # noqa: E402
+
+STEAM_GAME = {"name": "Valheim", "appid": "892970", "path": "steam://rungameid/892970"}
+OTHER_GAME = {"name": "Apex", "appid": "1172470", "path": "steam://rungameid/1172470"}
 
 
 class DisplayNameTests(unittest.TestCase):
@@ -45,6 +50,18 @@ class LaunchTests(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertTrue(marker.exists(), "Le script n'a pas ete execute")
+
+    def test_jeu_steam_lance_la_bonne_adresse(self):
+        with mock.patch("launcher.os.startfile") as startfile:
+            launcher.launch(STEAM_GAME["path"])
+        startfile.assert_called_once_with("steam://rungameid/892970")
+
+    def test_adresse_non_autorisee_refusee(self):
+        with mock.patch("launcher.os.startfile") as startfile:
+            for adresse in ("ms-msdt://id/x", "http://exemple.com", "file://C:/x.exe"):
+                with self.assertRaises(PermissionError):
+                    launcher.launch(adresse)
+        startfile.assert_not_called()
 
 
 class StorageTests(unittest.TestCase):
@@ -146,6 +163,73 @@ class InterfaceTests(unittest.TestCase):
         launcher.save_entries([{"name": "Fantome", "path": r"C:\nexiste\pas.exe"}], self.data_file)
         app = self.make_app()
         self.assertEqual(app.tree.item("0", "values")[2], "Introuvable")
+
+    def test_jeu_steam_n_est_pas_signale_introuvable(self):
+        app = self.make_app()
+        app.add_games([STEAM_GAME])
+        self.assertEqual(app.tree.item("0", "values")[2], "")
+
+    def test_ajout_de_jeux_steam_sauvegarde_et_sans_doublon(self):
+        app = self.make_app()
+        self.assertEqual(app.add_games([STEAM_GAME, OTHER_GAME]), 2)
+        self.assertEqual(app.add_games([STEAM_GAME]), 0)
+        sauvegarde = launcher.load_entries(self.data_file)
+        self.assertEqual([e["name"] for e in sauvegarde], ["Valheim", "Apex"])
+        self.assertEqual(sauvegarde[0]["path"], "steam://rungameid/892970")
+
+    def test_lancer_un_jeu_steam_depuis_la_liste(self):
+        app = self.make_app()
+        app.add_games([STEAM_GAME])
+        app.tree.selection_set("0")
+        with mock.patch("launcher.os.startfile") as startfile:
+            app.launch_selected()
+        startfile.assert_called_once_with("steam://rungameid/892970")
+
+
+class GamePickerTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.resultat = None
+
+    def make_dialog(self, existing=()):
+        def on_confirm(jeux):
+            self.resultat = jeux
+
+        return launcher.GamePickerDialog(
+            self.root, "Test", [STEAM_GAME, OTHER_GAME], set(existing), on_confirm
+        )
+
+    def test_tout_est_coche_par_defaut(self):
+        dialogue = self.make_dialog()
+        self.assertEqual(dialogue.selected_games(), [STEAM_GAME, OTHER_GAME])
+
+    def test_decocher_un_jeu(self):
+        dialogue = self.make_dialog()
+        dialogue.toggle("0")
+        self.assertEqual(dialogue.selected_games(), [OTHER_GAME])
+        dialogue.toggle("0")
+        self.assertEqual(dialogue.selected_games(), [STEAM_GAME, OTHER_GAME])
+
+    def test_jeu_deja_dans_la_liste_n_est_pas_selectionnable(self):
+        dialogue = self.make_dialog(existing={STEAM_GAME["path"].lower()})
+        self.assertEqual(dialogue.selected_games(), [OTHER_GAME])
+        dialogue.toggle("0")
+        dialogue.set_all(True)
+        self.assertEqual(dialogue.selected_games(), [OTHER_GAME])
+
+    def test_tout_decocher_puis_confirmer_n_ajoute_rien(self):
+        dialogue = self.make_dialog()
+        dialogue.set_all(False)
+        dialogue.confirm()
+        self.assertEqual(self.resultat, [])
+
+    def test_confirmer_renvoie_la_selection(self):
+        dialogue = self.make_dialog()
+        dialogue.toggle("1")
+        dialogue.confirm()
+        self.assertEqual(self.resultat, [STEAM_GAME])
 
 
 if __name__ == "__main__":
