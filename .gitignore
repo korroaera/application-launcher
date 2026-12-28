@@ -1,9 +1,9 @@
 __pycache__/
 *.pyc
 .venv/
-# Fichiers de build (le .exe est publie dans les releases GitHub, pas dans le code)
+
+# Fichiers fabriques par build.bat (le .exe est publie dans les releases GitHub)
+/ApplicationLauncher.exe
 build/
 dist/
-# Donnees personnelles de l'utilisateur (liste d'applis, config locale)
-config.json
-launcher_data.json
+*.spec
