@@ -1,4 +1,4 @@
-"""Tests de l'Application Launcher (v0.3).
+"""Tests de l'Application Launcher (v0.4).
 
 Lancer depuis la racine du projet : python -m unittest discover -s tests -v
 Aucun test n'ecrit dans le vrai fichier de sauvegarde de l'utilisateur,
@@ -16,10 +16,18 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
+import game_launchers  # noqa: E402
 import launcher  # noqa: E402
 
-STEAM_GAME = {"name": "Valheim", "appid": "892970", "path": "steam://rungameid/892970"}
-OTHER_GAME = {"name": "Apex", "appid": "1172470", "path": "steam://rungameid/1172470"}
+STEAM_GAME = game_launchers.make_game("Valheim", "steam://rungameid/892970", "Steam")
+OTHER_GAME = game_launchers.make_game("Apex", "steam://rungameid/1172470", "Steam")
+RIOT_CLIENT = r"C:\Riot Games\Riot Client\RiotClientServices.exe"
+VALORANT = game_launchers.make_game(
+    "VALORANT", RIOT_CLIENT, "Riot Games", "--launch-product=valorant --launch-patchline=live"
+)
+LEAGUE = game_launchers.make_game(
+    "League of Legends", RIOT_CLIENT, "Riot Games", "--launch-product=league_of_legends --launch-patchline=live"
+)
 
 
 class DisplayNameTests(unittest.TestCase):
@@ -51,14 +59,37 @@ class LaunchTests(unittest.TestCase):
                 time.sleep(0.1)
             self.assertTrue(marker.exists(), "Le script n'a pas ete execute")
 
+    def test_lancement_avec_arguments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            exe = Path(folder) / "client.exe"
+            exe.write_bytes(b"")
+            with mock.patch("launcher.os.startfile") as startfile:
+                launcher.launch(str(exe), "--launch-product=valorant")
+            startfile.assert_called_once_with(
+                str(exe), arguments="--launch-product=valorant", cwd=str(exe.parent)
+            )
+
     def test_jeu_steam_lance_la_bonne_adresse(self):
         with mock.patch("launcher.os.startfile") as startfile:
             launcher.launch(STEAM_GAME["path"])
         startfile.assert_called_once_with("steam://rungameid/892970")
 
+    def test_toutes_les_adresses_des_launchers_sont_lancables(self):
+        adresses = (
+            "com.epicgames.launcher://apps/fn%3Aabc%3AFortnite?action=launch&silent=true",
+            "uplay://launch/5266/0",
+            "battlenet://WTCG",
+            "amazon-games://play/amzn1.abc",
+            "shell:AppsFolder\\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft",
+        )
+        for adresse in adresses:
+            with mock.patch("launcher.os.startfile") as startfile:
+                launcher.launch(adresse)
+                startfile.assert_called_once_with(adresse)
+
     def test_adresse_non_autorisee_refusee(self):
         with mock.patch("launcher.os.startfile") as startfile:
-            for adresse in ("ms-msdt://id/x", "http://exemple.com", "file://C:/x.exe"):
+            for adresse in ("ms-msdt://id/x", "http://exemple.com", "file://C:/x.exe", "shell:startup"):
                 with self.assertRaises(PermissionError):
                     launcher.launch(adresse)
         startfile.assert_not_called()
@@ -77,6 +108,17 @@ class StorageTests(unittest.TestCase):
         entries = [{"name": "Valheim", "path": r"C:\Jeux\valheim.exe"}, {"name": "Éé", "path": r"C:\x y\z.lnk"}]
         launcher.save_entries(entries, self.data_file)
         self.assertEqual(launcher.load_entries(self.data_file), entries)
+
+    def test_arguments_et_source_sont_conserves(self):
+        entries = [{"name": "VALORANT", "path": RIOT_CLIENT, "args": "--x", "source": "Riot Games"}]
+        launcher.save_entries(entries, self.data_file)
+        self.assertEqual(launcher.load_entries(self.data_file), entries)
+
+    def test_anciennes_sauvegardes_sans_arguments_restent_lisibles(self):
+        self.data_file.parent.mkdir(parents=True)
+        ancien = {"version": 1, "entries": [{"name": "Valheim", "path": "steam://rungameid/892970"}]}
+        self.data_file.write_text(json.dumps(ancien), encoding="utf-8")
+        self.assertEqual(launcher.load_entries(self.data_file), ancien["entries"])
 
     def test_pas_de_fichier_temporaire_laisse(self):
         launcher.save_entries([], self.data_file)
@@ -162,20 +204,41 @@ class InterfaceTests(unittest.TestCase):
     def test_appli_introuvable_est_signalee(self):
         launcher.save_entries([{"name": "Fantome", "path": r"C:\nexiste\pas.exe"}], self.data_file)
         app = self.make_app()
-        self.assertEqual(app.tree.item("0", "values")[2], "Introuvable")
+        self.assertEqual(app.tree.item("0", "values")[3], "Introuvable")
 
     def test_jeu_steam_n_est_pas_signale_introuvable(self):
         app = self.make_app()
         app.add_games([STEAM_GAME])
-        self.assertEqual(app.tree.item("0", "values")[2], "")
+        self.assertEqual(app.tree.item("0", "values")[3], "")
 
-    def test_ajout_de_jeux_steam_sauvegarde_et_sans_doublon(self):
+    def test_colonne_source(self):
+        launcher.save_entries(
+            [
+                {"name": "Ancien Steam", "path": "steam://rungameid/1"},
+                {"name": "Manuel", "path": str(self.fake_app)},
+                {"name": "Riot", "path": RIOT_CLIENT, "args": "--x", "source": "Riot Games"},
+            ],
+            self.data_file,
+        )
+        app = self.make_app()
+        sources = [app.tree.item(str(i), "values")[1] for i in range(3)]
+        self.assertEqual(sources, ["Steam", "", "Riot Games"])
+
+    def test_ajout_de_jeux_sauvegarde_et_sans_doublon(self):
         app = self.make_app()
         self.assertEqual(app.add_games([STEAM_GAME, OTHER_GAME]), 2)
         self.assertEqual(app.add_games([STEAM_GAME]), 0)
         sauvegarde = launcher.load_entries(self.data_file)
         self.assertEqual([e["name"] for e in sauvegarde], ["Valheim", "Apex"])
         self.assertEqual(sauvegarde[0]["path"], "steam://rungameid/892970")
+        self.assertEqual(sauvegarde[0]["source"], "Steam")
+
+    def test_deux_jeux_meme_programme_arguments_differents(self):
+        app = self.make_app()
+        self.assertEqual(app.add_games([VALORANT, LEAGUE]), 2)
+        self.assertEqual(app.add_games([VALORANT]), 0)
+        sauvegarde = launcher.load_entries(self.data_file)
+        self.assertEqual([e["args"] for e in sauvegarde], [VALORANT["args"], LEAGUE["args"]])
 
     def test_lancer_un_jeu_steam_depuis_la_liste(self):
         app = self.make_app()
@@ -184,6 +247,29 @@ class InterfaceTests(unittest.TestCase):
         with mock.patch("launcher.os.startfile") as startfile:
             app.launch_selected()
         startfile.assert_called_once_with("steam://rungameid/892970")
+
+    def test_lancer_un_jeu_avec_arguments_depuis_la_liste(self):
+        client = Path(self._folder.name) / "RiotClientServices.exe"
+        client.write_bytes(b"")
+        jeu = game_launchers.make_game("VALORANT", str(client), "Riot Games", "--launch-product=valorant")
+        app = self.make_app()
+        app.add_games([jeu])
+        app.tree.selection_set("0")
+        with mock.patch("launcher.os.startfile") as startfile:
+            app.launch_selected()
+        startfile.assert_called_once_with(
+            str(client), arguments="--launch-product=valorant", cwd=str(client.parent)
+        )
+
+    def test_detection_affiche_chaque_launcher_meme_vide(self):
+        app = self.make_app()
+        sections = [("Steam", [STEAM_GAME], None), ("Epic Games", [], None), ("GOG", [], "panne")]
+        with mock.patch("launcher.game_launchers.find_games_by_launcher", return_value=sections):
+            with mock.patch("launcher.GamePickerDialog") as dialogue:
+                app.detect_games()
+        dialogue.assert_called_once()
+        self.assertEqual(dialogue.call_args.kwargs["sections"], sections)
+        self.assertEqual(app.entries, [])
 
 
 class GamePickerTests(unittest.TestCase):
@@ -213,7 +299,7 @@ class GamePickerTests(unittest.TestCase):
         self.assertEqual(dialogue.selected_games(), [STEAM_GAME, OTHER_GAME])
 
     def test_jeu_deja_dans_la_liste_n_est_pas_selectionnable(self):
-        dialogue = self.make_dialog(existing={STEAM_GAME["path"].lower()})
+        dialogue = self.make_dialog(existing={launcher.entry_key(STEAM_GAME)})
         self.assertEqual(dialogue.selected_games(), [OTHER_GAME])
         dialogue.toggle("0")
         dialogue.set_all(True)
@@ -230,6 +316,34 @@ class GamePickerTests(unittest.TestCase):
         dialogue.toggle("1")
         dialogue.confirm()
         self.assertEqual(self.resultat, [STEAM_GAME])
+
+    def make_sections_dialog(self):
+        sections = [
+            ("Steam", [STEAM_GAME], None),
+            ("Epic Games", [], None),
+            ("GOG", [], "panne"),
+            ("Xbox", [OTHER_GAME], None),
+        ]
+        return launcher.GamePickerDialog(
+            self.root, "Test", [], set(), lambda jeux: None, sections=sections
+        )
+
+    def test_sections_affichent_les_launchers_vides(self):
+        dialogue = self.make_sections_dialog()
+        noms = [dialogue.tree.set(iid, "name") for iid in dialogue.tree.get_children()]
+        for label in ("Steam", "Epic Games", "GOG", "Xbox"):
+            self.assertIn(label, noms)
+        self.assertEqual(noms.count("Aucun jeu dans ce launcher"), 1)
+        self.assertIn("Launcher illisible : panne", noms)
+
+    def test_sections_les_titres_ne_sont_pas_cochables(self):
+        dialogue = self.make_sections_dialog()
+        dialogue.toggle("h0")
+        dialogue.toggle("e1")
+        dialogue.toggle("e2")
+        self.assertEqual(dialogue.selected_games(), [STEAM_GAME, OTHER_GAME])
+        dialogue.set_all(False)
+        self.assertEqual(dialogue.selected_games(), [])
 
 
 if __name__ == "__main__":

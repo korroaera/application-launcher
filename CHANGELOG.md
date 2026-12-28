@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.4 - 2026-12-28
+
+Detection des jeux de tous les launchers, pas seulement Steam.
+
+- Le bouton **Detecter Steam** devient **Detecter mes jeux**.
+- La fenetre de detection affiche **une section par launcher**, avec le nombre de jeux.
+  Un launcher sans jeu affiche « Aucun jeu dans ce launcher », et un launcher qui n'a
+  pas pu etre lu affiche « Launcher illisible » sans empecher les autres de s'afficher.
+- Launchers reconnus : Steam, Epic Games, Ubisoft Connect, GOG, Battle.net, Riot Games
+  (LoL, TFT, VALORANT, ...), Xbox / Microsoft Store (par ex. Minecraft Launcher) et Amazon Games.
+- Nouvelle colonne **Source** dans la liste (Steam, Riot Games, ...).
+- Les jeux se lancent par leur launcher. Riot demande des arguments de lancement
+  (`--launch-product=...`) : ils sont maintenant sauvegardes avec chaque jeu.
+- Tout est en lecture seule : aucun compte, aucun mot de passe.
+- Securite : seules les adresses des launchers connus peuvent etre lancees depuis la liste.
+- Nouveau module `src/game_launchers.py` et ses tests (`tests/test_game_launchers.py`).
+- 64 tests automatiques.
+
+Limites connues :
+
+- Les detecteurs Epic, Ubisoft, GOG et Amazon sont testes avec de faux fichiers,
+  pas encore sur une vraie installation avec des jeux.
+- EA app, Rockstar et itch.io ne sont pas encore reconnus.
+
+Prevu ensuite :
+
+- v0.5 : detection automatique des applis et jeux (.exe), avec classement jeu / appli / autre.
+- v0.6 : jeux installes et non installes, avec installation depuis le launcher.
+- v0.7 : theme et apparence, logo personnalise.
+
 ## v0.3 - 2026-12-28
 
 Detection des jeux Steam.
@@ -15,12 +45,6 @@ Detection des jeux Steam.
   L'identifiant de compte Steam present dans les fichiers n'est ni lu ni garde.
 - Securite : seules les adresses `steam://rungameid/...` peuvent etre lancees depuis la liste.
 - Nouveau module `src/steam_library.py` et nouveaux tests (`tests/test_steam.py`).
-
-Prevu ensuite :
-
-- v0.4 : detection des autres launchers (Epic, Ubisoft Connect, EA app, GOG, Battle.net, Riot, Xbox, ...).
-- v0.5 : detection automatique des applis et jeux (.exe), avec classement jeu / appli / autre.
-- v0.6 : theme et apparence, logo personnalise.
 
 ## v0.2 - 2026-12-28
 

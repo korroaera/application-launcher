@@ -1,6 +1,7 @@
 """Application Launcher - lance n'importe quelle appli ou jeu depuis une seule fenetre.
 
-Version 0.3 : detection des jeux Steam.
+Version 0.4 : detection des jeux de tous les launchers (Steam, Epic, Ubisoft, GOG,
+Battle.net, Riot, Xbox, Amazon).
 """
 
 import json
@@ -9,18 +10,15 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-import steam_library
+import game_launchers
 
-__version__ = "0.3"
+__version__ = "0.4"
 APP_TITLE = f"Application Launcher v{__version__}"
 
 FILETYPES = [
     ("Applications et raccourcis", "*.exe *.lnk *.bat *.cmd *.url"),
     ("Tous les fichiers", "*.*"),
 ]
-
-# Seules ces adresses (steam://...) peuvent etre lancees depuis la liste.
-ALLOWED_URI_PREFIXES = (steam_library.URI_PREFIX,)
 
 
 def default_data_file():
@@ -31,8 +29,8 @@ def default_data_file():
 
 
 def is_uri(path):
-    """Vrai pour une adresse comme steam://rungameid/892970 (et non un fichier)."""
-    return "://" in path
+    """Vrai pour une adresse (steam://..., shell:AppsFolder\\...) et non un fichier."""
+    return "://" in path or path.lower().startswith("shell:")
 
 
 def display_name(path):
@@ -40,22 +38,38 @@ def display_name(path):
     return Path(path).stem
 
 
-def launch(path):
-    """Lance une appli ou un jeu a partir de son chemin ou de son adresse steam://.
+def entry_key(item):
+    """Identifie une appli : meme chemin et memes arguments = meme appli."""
+    return (item["path"].lower(), item.get("args", "").lower())
+
+
+def source_of(entry):
+    """Origine affichee : le launcher, ou rien pour une appli ajoutee a la main."""
+    if entry.get("source"):
+        return entry["source"]
+    return "Steam" if entry["path"].lower().startswith("steam://") else ""
+
+
+def launch(path, args=""):
+    """Lance une appli ou un jeu a partir de son chemin ou de son adresse.
 
     Pour un fichier, le dossier de travail est celui du programme, car beaucoup
     de jeux en ont besoin pour trouver leurs fichiers.
     Leve une OSError (FileNotFoundError, PermissionError) si le lancement est impossible.
     """
+    path = str(path)  # accepte aussi un objet Path
     if is_uri(path):
-        if not path.lower().startswith(ALLOWED_URI_PREFIXES):
+        if not path.lower().startswith(game_launchers.ALLOWED_URI_PREFIXES):
             raise PermissionError(f"Adresse non autorisee : {path}")
         os.startfile(path)
         return
     target = Path(path)
     if not target.exists():
         raise FileNotFoundError(f"Fichier introuvable : {target}")
-    os.startfile(str(target), cwd=str(target.parent))
+    if args:
+        os.startfile(str(target), arguments=args, cwd=str(target.parent))
+    else:
+        os.startfile(str(target), cwd=str(target.parent))
 
 
 def _set_aside_broken_file(data_file):
@@ -84,8 +98,13 @@ def load_entries(data_file):
         if not isinstance(item, dict):
             continue
         name, path = item.get("name"), item.get("path")
-        if isinstance(name, str) and isinstance(path, str):
-            entries.append({"name": name, "path": path})
+        if not (isinstance(name, str) and isinstance(path, str)):
+            continue
+        entry = {"name": name, "path": path}
+        for optional in ("args", "source"):
+            if isinstance(item.get(optional), str) and item[optional]:
+                entry[optional] = item[optional]
+        entries.append(entry)
     return entries
 
 
@@ -101,12 +120,20 @@ def save_entries(entries, data_file):
 
 
 class GamePickerDialog:
-    """Fenetre qui liste les jeux detectes avec une case a cocher pour chacun."""
+    """Fenetre qui liste les jeux detectes avec une case a cocher pour chacun.
+
+    Avec sections = [(launcher, jeux, erreur), ...], chaque launcher a sa ligne de
+    titre, et un launcher sans jeu affiche "Aucun jeu dans ce launcher"."""
 
     CHECKED = "\u2611"
     UNCHECKED = "\u2610"
+    EMPTY_TEXT = "Aucun jeu dans ce launcher"
 
-    def __init__(self, parent, title, games, existing_paths, on_confirm):
+    def __init__(self, parent, title, games, existing_keys, on_confirm, sections=None):
+        if sections is None:
+            sections = [(None, games, None)]
+        else:
+            games = [game for _, found, _ in sections for game in found]
         self.games = games
         self.on_confirm = on_confirm
         self.checked = {}
@@ -114,29 +141,49 @@ class GamePickerDialog:
 
         self.window = tk.Toplevel(parent)
         self.window.title(title)
-        self.window.geometry("480x440")
-        self.window.minsize(380, 280)
+        self.window.geometry("640x520")
+        self.window.minsize(460, 300)
         self.window.transient(parent)
 
-        columns = ("check", "name", "note")
+        columns = ("check", "name", "source", "note")
         self.tree = ttk.Treeview(self.window, columns=columns, show="headings", selectmode="none")
         self.tree.heading("check", text="")
         self.tree.heading("name", text="Jeu")
+        self.tree.heading("source", text="Launcher")
         self.tree.heading("note", text="")
         self.tree.column("check", width=40, anchor="center", stretch=False)
-        self.tree.column("name", width=290, anchor="w")
-        self.tree.column("note", width=120, anchor="w")
+        self.tree.column("name", width=280, anchor="w")
+        self.tree.column("source", width=120, anchor="w")
+        self.tree.column("note", width=140, anchor="w")
+        self.tree.tag_configure("header", background="#dcdcdc")
+        self.tree.tag_configure("empty", foreground="#777777")
         self.tree.pack(fill="both", expand=True, padx=10, pady=(10, 0))
         self.tree.bind("<Button-1>", self._on_click)
 
-        for index, game in enumerate(games):
-            iid = str(index)
-            already = game["path"].lower() in existing_paths
-            if already:
-                self.known.add(iid)
-            self.checked[iid] = not already
-            note = "Deja dans la liste" if already else ""
-            self.tree.insert("", "end", iid=iid, values=(self._box(iid), game["name"], note))
+        index = 0
+        for number, (label, found, error) in enumerate(sections):
+            if label is not None:
+                count = f"{len(found)} jeu(x)" if found else "aucun jeu"
+                self.tree.insert(
+                    "", "end", iid=f"h{number}", values=("", label, "", count), tags=("header",)
+                )
+                if error:
+                    text = f"Launcher illisible : {error}"
+                    self.tree.insert("", "end", iid=f"e{number}", values=("", text, "", ""), tags=("empty",))
+                elif not found:
+                    self.tree.insert(
+                        "", "end", iid=f"e{number}", values=("", self.EMPTY_TEXT, "", ""), tags=("empty",)
+                    )
+            for game in found:
+                iid = str(index)
+                index += 1
+                already = entry_key(game) in existing_keys
+                if already:
+                    self.known.add(iid)
+                self.checked[iid] = not already
+                note = "Deja dans la liste" if already else ""
+                values = (self._box(iid), game["name"], game.get("source", ""), note)
+                self.tree.insert("", "end", iid=iid, values=values)
 
         buttons = ttk.Frame(self.window, padding=10)
         buttons.pack(fill="x")
@@ -167,8 +214,8 @@ class GamePickerDialog:
         return "break"
 
     def toggle(self, iid):
-        """Coche ou decoche un jeu (sans effet sur un jeu deja dans la liste)."""
-        if iid in self.known:
+        """Coche ou decoche un jeu (sans effet sur un titre, une ligne vide ou un jeu deja dans la liste)."""
+        if iid not in self.checked or iid in self.known:
             return
         self.checked[iid] = not self.checked[iid]
         self._refresh_row(iid)
@@ -195,8 +242,8 @@ class LauncherApp:
         self.entries = load_entries(self.data_file)
 
         root.title(APP_TITLE)
-        root.geometry("700x420")
-        root.minsize(520, 300)
+        root.geometry("780x440")
+        root.minsize(560, 300)
 
         self._build_ui()
         self.refresh_list()
@@ -212,18 +259,20 @@ class LauncherApp:
         launch_button.pack(side="left", padx=(8, 0))
         remove_button = ttk.Button(top, text="Supprimer", command=self.remove_selected)
         remove_button.pack(side="left", padx=(8, 0))
-        steam_button = ttk.Button(top, text="Detecter Steam", command=self.detect_steam)
-        steam_button.pack(side="right")
+        detect_button = ttk.Button(top, text="Detecter mes jeux", command=self.detect_games)
+        detect_button.pack(side="right")
 
         middle = ttk.Frame(self.root, padding=(10, 0))
         middle.pack(fill="both", expand=True)
-        columns = ("name", "path", "state")
+        columns = ("name", "source", "path", "state")
         self.tree = ttk.Treeview(middle, columns=columns, show="headings", selectmode="browse")
         self.tree.heading("name", text="Nom")
+        self.tree.heading("source", text="Source")
         self.tree.heading("path", text="Chemin")
         self.tree.heading("state", text="Etat")
         self.tree.column("name", width=190, anchor="w")
-        self.tree.column("path", width=350, anchor="w")
+        self.tree.column("source", width=110, anchor="w")
+        self.tree.column("path", width=300, anchor="w")
         self.tree.column("state", width=80, anchor="w")
         scroll = ttk.Scrollbar(middle, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scroll.set)
@@ -242,7 +291,8 @@ class LauncherApp:
         for index, entry in enumerate(self.entries):
             path = entry["path"]
             missing = not is_uri(path) and not Path(path).exists()
-            values = (entry["name"], path, "Introuvable" if missing else "")
+            shown = f"{path} {entry['args']}" if entry.get("args") else path
+            values = (entry["name"], source_of(entry), shown, "Introuvable" if missing else "")
             self.tree.insert("", "end", iid=str(index), values=values)
 
     def selected_index(self):
@@ -265,7 +315,7 @@ class LauncherApp:
     def add_path(self, path):
         """Ajoute une appli a la liste et sauvegarde. Renvoie False si deja presente."""
         path = os.path.normpath(path)
-        if any(entry["path"].lower() == path.lower() for entry in self.entries):
+        if any(entry["path"].lower() == path.lower() and not entry.get("args") for entry in self.entries):
             self.status.set("Cette appli est deja dans la liste.")
             return False
         entry = {"name": display_name(path), "path": path}
@@ -277,32 +327,40 @@ class LauncherApp:
         return True
 
     def add_games(self, games):
-        """Ajoute des jeux detectes (nom + adresse). Renvoie le nombre de jeux ajoutes."""
-        known = {entry["path"].lower() for entry in self.entries}
+        """Ajoute des jeux detectes (nom, chemin, arguments, source). Renvoie le nombre ajoute."""
+        known = {entry_key(entry) for entry in self.entries}
         added = 0
         for game in games:
-            if game["path"].lower() in known:
+            if entry_key(game) in known:
                 continue
-            known.add(game["path"].lower())
-            self.entries.append({"name": game["name"], "path": game["path"]})
+            known.add(entry_key(game))
+            entry = {"name": game["name"], "path": game["path"]}
+            for optional in ("args", "source"):
+                if game.get(optional):
+                    entry[optional] = game[optional]
+            self.entries.append(entry)
             added += 1
         if added:
             self._save()
             self.refresh_list()
-            self.status.set(f"{added} jeu(x) Steam ajoute(s).")
+            self.status.set(f"{added} jeu(x) ajoute(s).")
         else:
             self.status.set("Aucun jeu ajoute.")
         return added
 
-    def detect_steam(self):
-        games = steam_library.find_games()
-        if not games:
-            messagebox.showinfo("Steam", "Steam n'a pas ete trouve, ou aucun jeu n'est installe.")
-            self.status.set("Aucun jeu Steam trouve.")
-            return
-        existing = {entry["path"].lower() for entry in self.entries}
-        self.status.set(f"{len(games)} jeu(x) Steam trouve(s).")
-        GamePickerDialog(self.root, "Jeux Steam detectes", games, existing, self.add_games)
+    def detect_games(self):
+        sections = game_launchers.find_games_by_launcher()
+        games = [game for _, found, _ in sections for game in found]
+        errors = [f"{label} : {error}" for label, _, error in sections if error]
+        existing = {entry_key(entry) for entry in self.entries}
+        if games:
+            note = f"{len(games)} jeu(x) trouve(s)."
+        else:
+            note = "Aucun jeu trouve."
+        if errors:
+            note += f" Attention : {len(errors)} launcher(s) n'ont pas pu etre lus."
+        self.status.set(note)
+        GamePickerDialog(self.root, "Jeux detectes", games, existing, self.add_games, sections=sections)
 
     def remove_selected(self):
         index = self.selected_index()
@@ -321,7 +379,7 @@ class LauncherApp:
             return
         entry = self.entries[index]
         try:
-            launch(entry["path"])
+            launch(entry["path"], entry.get("args", ""))
         except OSError as error:  # FileNotFoundError et PermissionError sont des OSError
             messagebox.showerror("Impossible de lancer", f"{entry['name']}\n\n{error}")
             self.status.set(f"Echec : {entry['name']}")

@@ -13,19 +13,42 @@ Une petite appli Windows pour lancer n'importe quelle appli ou jeu depuis une se
 ## Comment s'en servir
 
 - **Ajouter** : choisis un `.exe`, un raccourci `.lnk`, un `.bat`, `.cmd` ou `.url`.
-- **Detecter Steam** : l'appli cherche tes jeux Steam installes (sur tous tes disques).
-  Coche ceux que tu veux, puis clique sur *Ajouter la selection*.
+- **Detecter mes jeux** : l'appli cherche les jeux installes de tous tes launchers.
+  Une fenetre affiche **une section par launcher** (Steam, Epic Games, Ubisoft Connect, GOG,
+  Battle.net, Riot Games, Xbox, Amazon Games). Si un launcher n'a aucun jeu (ou n'est pas installe),
+  elle affiche « Aucun jeu dans ce launcher ».
+  Coche les jeux que tu veux, puis clique sur *Ajouter la selection*.
 - **Lancer** : lance la ligne selectionnee (double-clic ou Entree marchent aussi).
+  Un jeu detecte est lance **par son launcher** (par exemple Riot Client pour VALORANT).
 - **Supprimer** : retire la ligne de la liste (touche Suppr aussi). Le fichier de l'appli n'est jamais supprime.
+- La colonne **Source** indique d'ou vient chaque jeu (Steam, Riot Games, ...). Elle est vide pour ce que tu as ajoute a la main.
 - La liste est **sauvegardee automatiquement**. Si un fichier a ete deplace ou desinstalle, la ligne affiche « Introuvable ».
 
 Ta liste est enregistree ici : `%APPDATA%\ApplicationLauncher\launcher_data.json`
 (copie ce fichier pour la sauvegarder ou la transferer sur un autre PC).
 
+## Launchers reconnus
+
+| Launcher | Comment les jeux sont trouves |
+|---|---|
+| Steam | fichiers des bibliotheques Steam (tous les disques) |
+| Epic Games | fichiers de description des jeux installes |
+| Ubisoft Connect | registre Windows |
+| GOG Galaxy | registre Windows |
+| Battle.net | registre Windows |
+| Riot Games | fichiers de Riot Client (LoL, TFT, VALORANT, ...) |
+| Xbox / Microsoft Store | dossiers `XboxGames` |
+| Amazon Games | base de donnees locale du launcher |
+
+Pas encore reconnus : EA app, Rockstar, itch.io (prevus plus tard).
+
 ## Vie privee
 
-La detection Steam lit seulement les fichiers de ton PC (liste des jeux installes).
-Elle ne se connecte a aucun compte, ne demande aucun mot de passe, et ne retient que le nom et le numero de chaque jeu.
+La detection lit seulement les fichiers et le registre de ton PC (liste des jeux installes), en lecture seule.
+Elle ne se connecte a aucun compte, ne demande aucun mot de passe, et ne retient que le nom, le lancement et la source de chaque jeu.
+Pour Steam, l'identifiant de compte present dans les fichiers n'est ni lu ni garde.
+
+Securite : seules les adresses des launchers connus (`steam://`, `uplay://`, `battlenet://`, ...) peuvent etre lancees depuis la liste.
 
 ## Organisation du projet
 
@@ -36,11 +59,13 @@ application launcher/
 ├─ README.md     <- ce fichier
 ├─ CHANGELOG.md  <- l'historique des versions
 ├─ src/
-│  ├─ launcher.py  <- l'appli et sa fenetre
-│  └─ steam_library.py  <- detection des jeux Steam
+│  ├─ launcher.py <- l'appli et sa fenetre
+│  ├─ steam_library.py   <- detection des jeux Steam
+│  └─ game_launchers.py  <- detection des autres launchers
 ├─ tests/
-│  ├─ test_launcher.py  <- tests de l'appli
-│  └─ test_steam.py     <- tests de la detection Steam
+│  ├─ test_launcher.py <- tests de l'appli
+│  ├─ test_steam.py    <- tests de la detection Steam
+│  └─ test_game_launchers.py  <- tests de la detection des autres launchers
 └─ build/        <- fichiers temporaires (ignores)
 ```
 
