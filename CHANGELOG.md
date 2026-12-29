@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.5 - 2026-12-29
+
+Detection automatique des applis et jeux, a chaque ouverture.
+
+- Nouveau bouton **Nouveautes (N)** : l'appli cherche en arriere-plan, la fenetre reste fluide
+  (le scan prend environ 1 a 3 secondes sur un PC avec 150 raccourcis).
+- Sources : raccourcis du menu Demarrer et du Bureau, plus les dossiers `Games`, `Jeux`
+  et `Mes jeux` a la racine des disques. Pas de fouille complete du disque.
+- **Classement automatique** en trois categories :
+  - **Jeux** : adresse d'un launcher (Steam, Epic...), dossier de jeux (`steamapps`, `XboxGames`,
+    `Riot Games`, `Games`...), ou fichiers de moteur de jeu (Unity, Unreal).
+  - **Applis** : le reste des raccourcis. Un launcher (Riot Client, Epic Launcher...) est une appli, pas un jeu.
+  - **Autres** : desinstallateurs, installeurs, mises a jour, documentation, sites web, outils Windows.
+    Ils ne comptent pas dans le nombre de nouveautes.
+- **Proposer, jamais ajouter d'office** : seuls les jeux nouveaux sont coches d'avance.
+  Boutons *Ajouter la selection* et *Ignorer la selection* (un element ignore ne revient plus).
+- Les doublons (meme programme sur le Bureau et dans le menu Demarrer) sont fusionnes,
+  les raccourcis casses et l'Application Launcher lui-meme sont ignores.
+- Les raccourcis Epic enregistres en UTF-16 sont bien lus.
+- Memoire des elements vus/ignores : `%APPDATA%\ApplicationLauncher\scan_state.json`.
+- Un scan qui echoue ne gene jamais l'appli. Tout est en lecture seule.
+- Nouveau module `src/app_scanner.py` et ses tests (`tests/test_app_scanner.py`, `tests/test_news.py`).
+- 111 tests automatiques.
+
+Limites connues :
+
+- Le classement est une estimation : quelques outils peuvent etre ranges dans « Applis »
+  ou « Autres » a tort (par exemple Roblox Studio, dont le raccourci pointe vers un installeur).
+  Tout reste modifiable a la main : on coche ce qu'on veut.
+- Les applis du Microsoft Store sans raccourci classique ne sont pas encore vues.
+
+Prevu ensuite :
+
+- v0.6 : jeux installes et non installes, avec installation depuis le launcher.
+- v0.7 : theme et apparence, logo personnalise.
+
 ## v0.4 - 2026-12-28
 
 Detection des jeux de tous les launchers, pas seulement Steam.

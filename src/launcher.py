@@ -1,18 +1,20 @@
 """Application Launcher - lance n'importe quelle appli ou jeu depuis une seule fenetre.
 
-Version 0.4 : detection des jeux de tous les launchers (Steam, Epic, Ubisoft, GOG,
-Battle.net, Riot, Xbox, Amazon).
+Version 0.5 : detection automatique des applis et jeux a chaque ouverture (scan leger en
+arriere-plan), classes en jeux / applis / autres, proposes dans la fenetre "Nouveautes".
 """
 
 import json
 import os
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+import app_scanner
 import game_launchers
 
-__version__ = "0.4"
+__version__ = "0.5"
 APP_TITLE = f"Application Launcher v{__version__}"
 
 FILETYPES = [
@@ -120,40 +122,46 @@ def save_entries(entries, data_file):
 
 
 class GamePickerDialog:
-    """Fenetre qui liste les jeux detectes avec une case a cocher pour chacun.
+    """Fenetre qui liste des jeux ou applis detectes avec une case a cocher pour chacun.
 
-    Avec sections = [(launcher, jeux, erreur), ...], chaque launcher a sa ligne de
-    titre, et un launcher sans jeu affiche "Aucun jeu dans ce launcher"."""
+    Avec sections = [(titre, elements, erreur), ...], chaque section a sa ligne de titre,
+    et une section vide affiche un texte (par defaut "Aucun jeu dans ce launcher").
+    Un element peut avoir "preselect": False (decoche d'avance) et "new": True (note Nouveau).
+    Avec on_ignore, un bouton "Ignorer la selection" est ajoute."""
 
     CHECKED = "\u2611"
     UNCHECKED = "\u2610"
     EMPTY_TEXT = "Aucun jeu dans ce launcher"
 
-    def __init__(self, parent, title, games, existing_keys, on_confirm, sections=None):
+    def __init__(
+        self, parent, title, games, existing_keys, on_confirm, sections=None, empty_text=None, on_ignore=None
+    ):
         if sections is None:
             sections = [(None, games, None)]
         else:
             games = [game for _, found, _ in sections for game in found]
         self.games = games
         self.on_confirm = on_confirm
+        self.on_ignore = on_ignore
+        self.empty_text = empty_text or self.EMPTY_TEXT
         self.checked = {}
         self.known = set()
 
         self.window = tk.Toplevel(parent)
         self.window.title(title)
-        self.window.geometry("640x520")
+        self.window.geometry("700x560")
         self.window.minsize(460, 300)
         self.window.transient(parent)
 
         columns = ("check", "name", "source", "note")
         self.tree = ttk.Treeview(self.window, columns=columns, show="headings", selectmode="none")
         self.tree.heading("check", text="")
-        self.tree.heading("name", text="Jeu")
-        self.tree.heading("source", text="Launcher")
+        self.tree.heading("name", text="Nom")
+        self.tree.heading("source", text="Source")
         self.tree.heading("note", text="")
         self.tree.column("check", width=40, anchor="center", stretch=False)
-        self.tree.column("name", width=280, anchor="w")
-        self.tree.column("source", width=120, anchor="w")
+        self.tree.column("name", width=300, anchor="w")
+        self.tree.column("source", width=130, anchor="w")
         self.tree.column("note", width=140, anchor="w")
         self.tree.tag_configure("header", background="#dcdcdc")
         self.tree.tag_configure("empty", foreground="#777777")
@@ -163,7 +171,7 @@ class GamePickerDialog:
         index = 0
         for number, (label, found, error) in enumerate(sections):
             if label is not None:
-                count = f"{len(found)} jeu(x)" if found else "aucun jeu"
+                count = f"{len(found)} element(s)" if found else "aucun"
                 self.tree.insert(
                     "", "end", iid=f"h{number}", values=("", label, "", count), tags=("header",)
                 )
@@ -172,7 +180,7 @@ class GamePickerDialog:
                     self.tree.insert("", "end", iid=f"e{number}", values=("", text, "", ""), tags=("empty",))
                 elif not found:
                     self.tree.insert(
-                        "", "end", iid=f"e{number}", values=("", self.EMPTY_TEXT, "", ""), tags=("empty",)
+                        "", "end", iid=f"e{number}", values=("", self.empty_text, "", ""), tags=("empty",)
                     )
             for game in found:
                 iid = str(index)
@@ -180,8 +188,13 @@ class GamePickerDialog:
                 already = entry_key(game) in existing_keys
                 if already:
                     self.known.add(iid)
-                self.checked[iid] = not already
-                note = "Deja dans la liste" if already else ""
+                self.checked[iid] = (not already) and game.get("preselect", True)
+                if already:
+                    note = "Deja dans la liste"
+                elif game.get("new"):
+                    note = "Nouveau"
+                else:
+                    note = ""
                 values = (self._box(iid), game["name"], game.get("source", ""), note)
                 self.tree.insert("", "end", iid=iid, values=values)
 
@@ -195,6 +208,10 @@ class GamePickerDialog:
         ttk.Button(buttons, text="Ajouter la selection", command=self.confirm).pack(
             side="right", padx=(0, 8)
         )
+        if on_ignore:
+            ttk.Button(buttons, text="Ignorer la selection", command=self.ignore).pack(
+                side="right", padx=(0, 8)
+            )
 
         try:
             self.window.grab_set()
@@ -214,7 +231,7 @@ class GamePickerDialog:
         return "break"
 
     def toggle(self, iid):
-        """Coche ou decoche un jeu (sans effet sur un titre, une ligne vide ou un jeu deja dans la liste)."""
+        """Coche ou decoche un element (sans effet sur un titre, une ligne vide ou un element deja dans la liste)."""
         if iid not in self.checked or iid in self.known:
             return
         self.checked[iid] = not self.checked[iid]
@@ -234,12 +251,24 @@ class GamePickerDialog:
         self.window.destroy()
         self.on_confirm(chosen)
 
+    def ignore(self):
+        chosen = self.selected_games()
+        self.window.destroy()
+        if self.on_ignore:
+            self.on_ignore(chosen)
+
 
 class LauncherApp:
-    def __init__(self, root, data_file=None):
+    def __init__(self, root, data_file=None, auto_scan=False, scanner=None):
         self.root = root
         self.data_file = Path(data_file) if data_file else default_data_file()
+        self.state_file = self.data_file.with_name("scan_state.json")
         self.entries = load_entries(self.data_file)
+        self.scan_candidates = []
+        self.scan_visible = []
+        self._scan_thread = None
+        self._scan_result = None
+        self._scan_done = False
 
         root.title(APP_TITLE)
         root.geometry("780x440")
@@ -249,6 +278,8 @@ class LauncherApp:
         self.refresh_list()
         if self.entries:
             self.status.set(f"{len(self.entries)} appli(s) chargee(s).")
+        if auto_scan:
+            self.start_background_scan(scanner)
 
     def _build_ui(self):
         top = ttk.Frame(self.root, padding=10)
@@ -261,6 +292,8 @@ class LauncherApp:
         remove_button.pack(side="left", padx=(8, 0))
         detect_button = ttk.Button(top, text="Detecter mes jeux", command=self.detect_games)
         detect_button.pack(side="right")
+        self.news_button = ttk.Button(top, text="Nouveautes", command=self.show_news)
+        self.news_button.pack(side="right", padx=(0, 8))
 
         middle = ttk.Frame(self.root, padding=(10, 0))
         middle.pack(fill="both", expand=True)
@@ -362,6 +395,100 @@ class LauncherApp:
         self.status.set(note)
         GamePickerDialog(self.root, "Jeux detectes", games, existing, self.add_games, sections=sections)
 
+    # ------------------------------------------------------------ Nouveautes (scan automatique)
+
+    def start_background_scan(self, scanner=None):
+        """Lance le scan dans un thread : la fenetre reste fluide pendant la recherche."""
+        scanner = scanner or app_scanner.find_candidates
+        self._scan_done = False
+        self._scan_result = None
+        self.news_button.configure(text="Recherche...")
+        self._scan_thread = threading.Thread(target=self._scan_worker, args=(scanner,), daemon=True)
+        self._scan_thread.start()
+        self.root.after(250, self._poll_scan)
+
+    def _scan_worker(self, scanner):
+        try:
+            result = list(scanner())
+        except Exception:  # un scan rate ne doit jamais gener l'appli
+            result = []
+        self._scan_result = result
+        self._scan_done = True
+
+    def _poll_scan(self):
+        if not self._scan_done:
+            self.root.after(250, self._poll_scan)
+            return
+        self.on_scan_done(self._scan_result)
+
+    def on_scan_done(self, candidates):
+        self.scan_candidates = candidates
+        self._scan_done = True
+        self.refresh_news()
+        news = app_scanner.count_new(self.scan_visible)
+        if news:
+            self.status.set(f"{news} nouveaute(s) trouvee(s) : clique sur Nouveautes.")
+
+    def refresh_news(self):
+        """Recalcule ce qui est propose (hors liste et hors ignores) et le compteur du bouton."""
+        state = app_scanner.load_state(self.state_file)
+        existing = {entry_key(entry) for entry in self.entries}
+        self.scan_visible = app_scanner.visible_candidates(self.scan_candidates, existing, state)
+        news = app_scanner.count_new(self.scan_visible)
+        self.news_button.configure(text=f"Nouveautes ({news})")
+
+    def _save_scan_state(self, state):
+        try:
+            app_scanner.save_state(state, self.state_file)
+        except OSError:
+            pass  # la memoire des "vus" n'est pas vitale
+
+    def show_news(self):
+        if not self._scan_done:
+            if self._scan_thread is None:
+                self.start_background_scan()
+            self.status.set("Recherche en cours, reessaie dans un instant.")
+            return
+        self.refresh_news()
+        if not self.scan_visible:
+            messagebox.showinfo(
+                "Nouveautes",
+                "Rien de nouveau : tout ce qui a ete detecte est deja dans ta liste (ou ignore).",
+            )
+            return
+        existing = {entry_key(entry) for entry in self.entries}
+        sections = app_scanner.group_by_category(self.scan_visible)
+        GamePickerDialog(
+            self.root,
+            "Nouveautes : applis et jeux detectes",
+            self.scan_visible,
+            existing,
+            self.add_scanned,
+            sections=sections,
+            empty_text="Rien dans cette categorie",
+            on_ignore=self.ignore_scanned,
+        )
+        state = app_scanner.load_state(self.state_file)
+        state["seen"] |= {app_scanner.scan_key(item) for item in self.scan_visible}
+        self._save_scan_state(state)
+        self.refresh_news()
+
+    def add_scanned(self, chosen):
+        """Ajoute les elements coches dans la fenetre Nouveautes."""
+        added = self.add_games(chosen)
+        if added:
+            self.status.set(f"{added} element(s) ajoute(s).")
+        self.refresh_news()
+        return added
+
+    def ignore_scanned(self, chosen):
+        """Ne plus jamais proposer les elements coches."""
+        state = app_scanner.load_state(self.state_file)
+        state["ignored"] |= {app_scanner.scan_key(item) for item in chosen}
+        self._save_scan_state(state)
+        self.refresh_news()
+        self.status.set(f"{len(chosen)} element(s) ignore(s).")
+
     def remove_selected(self):
         index = self.selected_index()
         if index is None:
@@ -389,7 +516,7 @@ class LauncherApp:
 
 def main():
     root = tk.Tk()
-    LauncherApp(root)
+    LauncherApp(root, auto_scan=True)
     root.mainloop()
 
 
