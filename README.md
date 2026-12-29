@@ -20,8 +20,10 @@ Une petite appli Windows pour lancer n'importe quelle appli ou jeu depuis une se
   Coche les jeux que tu veux, puis clique sur *Ajouter la selection*.
 - **Nouveautes** : a chaque ouverture, l'appli cherche en arriere-plan (en moins d'une seconde ou deux)
   les applis et jeux de ton PC : raccourcis du menu Demarrer et du Bureau, plus les dossiers `Games` / `Jeux`.
-  Le bouton affiche le nombre de nouveautes. Dans la fenetre, tout est range en **Jeux**, **Applis**
-  et **Autres** (desinstallateurs, mises a jour, documentation). Seuls les jeux nouveaux sont coches d'avance.
+  Le bouton affiche le nombre de nouveautes. Dans la fenetre, tout est range en six categories : **Jeux**, **Launchers** (Steam, Epic...),
+  **Applis** (navigateur, Discord, utilitaires), **Developpement** (Git, Python, Visual Studio...),
+  **Outils Windows** (panneau de configuration, gestionnaire des taches...) et **Autres**
+  (desinstallateurs, mises a jour, documentation). Les doublons « Outil (2) » sont fusionnes. Seuls les jeux nouveaux sont coches d'avance.
   *Ajouter la selection* les met dans ta liste ; *Ignorer la selection* ne les propose plus jamais.
   Rien n'est ajoute sans ton accord.
 - **Lancer** : lance la ligne selectionnee (double-clic ou Entree marchent aussi).

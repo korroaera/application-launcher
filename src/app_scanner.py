@@ -16,9 +16,48 @@ from pathlib import Path
 import game_launchers
 
 CATEGORY_GAME = "Jeux"
+CATEGORY_LAUNCHER = "Launchers"
 CATEGORY_APP = "Applis"
+CATEGORY_DEV = "Developpement"
+CATEGORY_WINDOWS = "Outils Windows"
 CATEGORY_OTHER = "Autres (outils, desinstallateurs)"
-CATEGORIES = (CATEGORY_GAME, CATEGORY_APP, CATEGORY_OTHER)
+CATEGORIES = (
+    CATEGORY_GAME,
+    CATEGORY_LAUNCHER,
+    CATEGORY_APP,
+    CATEGORY_DEV,
+    CATEGORY_WINDOWS,
+    CATEGORY_OTHER,
+)
+# Ces categories ne comptent pas dans « Nouveautes (N) » et ne sont jamais cochees d'avance.
+QUIET_CATEGORIES = (CATEGORY_WINDOWS, CATEGORY_OTHER)
+
+WINDOWS_DIR = os.environ.get("windir", r"C:\Windows").lower()
+
+LAUNCHER_NAMES = re.compile(
+    r"^(steam|battle\.net|epic games launcher|ubisoft connect|ubisoft game launcher|ea|ea app|ea desktop"
+    r"|origin|gog galaxy|riot client|client riot|rockstar games launcher|itch|amazon games|xbox"
+    r"|minecraft launcher|roblox|roblox player|geforce experience|playnite)$",
+    re.IGNORECASE,
+)
+DEV_NAMES = re.compile(
+    r"^git( |$)|python|idle \(|pydoc|node\.js|^ruby|msys2|visual studio|vs code|^developer (command|powershell)"
+    r"|native tools|cross tools|wireshark|software development kit|app cert kit|application verifier"
+    r"|debuggable package|windows terminal|docker|android studio|jetbrains|intellij|pycharm|postman"
+    r"|github desktop|sublime|unity hub",
+    re.IGNORECASE,
+)
+WINDOWS_NAMES = re.compile(
+    r"^(control panel|panneau de configuration|task manager|gestionnaire des taches|registry editor"
+    r"|notepad|paint|wordpad|windows powershell.*|command prompt|invite de commandes|character map"
+    r"|magnify|narrator|on-screen keyboard|snipping tool|quick assist|remote desktop connection"
+    r"|resource monitor|system information|system configuration|steps recorder|speech recognition"
+    r"|run|file explorer|explorateur de fichiers|windows media player|windows fax and scan|disk cleanup"
+    r"|dfrgui|iscsi initiator|odbc data sources.*|recoverydrive|memory diagnostics tool"
+    r"|math input panel|app recovery|administrative tools|immersive control panel|internet explorer"
+    r"|computer|calculator|calculatrice|services)$",
+    re.IGNORECASE,
+)
 
 SOURCE_START_MENU = "Menu Demarrer"
 SOURCE_DESKTOP = "Bureau"
@@ -53,8 +92,26 @@ def has_engine_marker(folder):
     return "binaries" in {part.lower() for part in folder.parts}
 
 
+def classify_app(name, target=""):
+    """Sous-categorie d'une appli (ni jeu ni outil a cacher) : launcher, developpement, Windows ou appli."""
+    if LAUNCHER_NAMES.search(name.strip()):
+        return CATEGORY_LAUNCHER
+    if DEV_NAMES.search(name):
+        return CATEGORY_DEV
+    if WINDOWS_NAMES.search(name.strip()):
+        return CATEGORY_WINDOWS
+    if target and target.lower().startswith(WINDOWS_DIR + "\\"):
+        return CATEGORY_WINDOWS
+    return CATEGORY_APP
+
+
+def base_name(name):
+    """Nom sans le numero de doublon ajoute par Windows : « Outil (2) » devient « outil »."""
+    return re.sub(r"\s*\(\d+\)$", "", name).strip().lower()
+
+
 def classify(name, target="", url=""):
-    """Classe un element : CATEGORY_GAME, CATEGORY_APP ou CATEGORY_OTHER."""
+    """Classe un element : jeu, launcher, appli, developpement, outil Windows ou autre."""
     if url:
         if url.lower().startswith(game_launchers.ALLOWED_URI_PREFIXES):
             return CATEGORY_GAME
@@ -63,7 +120,7 @@ def classify(name, target="", url=""):
     if JUNK.search(name) or JUNK.search(target_name):
         return CATEGORY_OTHER
     if not target:
-        return CATEGORY_APP  # raccourci dont on ne connait pas la cible (appli du Store...)
+        return classify_app(name)  # raccourci dont on ne connait pas la cible (appli du Store...)
     path = Path(target)
     if path.suffix.lower() not in (".exe", ".bat", ".cmd"):
         return CATEGORY_OTHER  # dossier, document, page web...
@@ -72,7 +129,7 @@ def classify(name, target="", url=""):
         return CATEGORY_GAME
     if has_engine_marker(path.parent):
         return CATEGORY_GAME
-    return CATEGORY_APP
+    return classify_app(name, target)
 
 
 # ---------------------------------------------------------------- Raccourcis
@@ -273,12 +330,17 @@ def find_candidates(resolver=None, places=None, game_roots=None):
     targets = resolver([path for path, _ in shortcuts if path.suffix.lower() == ".lnk"])
     candidates = []
     seen = set()
+    seen_names = set()
     found = [candidate_from_shortcut(path, source, targets) for path, source in shortcuts]
     found.extend(candidates_from_game_folders(game_roots))
     for candidate in found:
         if candidate is None or candidate["identity"] in seen:
             continue
         seen.add(candidate["identity"])
+        name_key = (base_name(candidate["name"]), candidate["category"])
+        if name_key in seen_names:
+            continue  # « Outil » et « Outil (2) » : on n'en propose qu'un
+        seen_names.add(name_key)
         candidates.append(candidate)
     return candidates
 
@@ -336,7 +398,7 @@ def visible_candidates(candidates, existing_keys, state):
 
 def count_new(visible):
     """Nombre de nouveautes a annoncer (les outils et desinstallateurs ne comptent pas)."""
-    return sum(1 for item in visible if item["new"] and item["category"] != CATEGORY_OTHER)
+    return sum(1 for item in visible if item["new"] and item["category"] not in QUIET_CATEGORIES)
 
 
 def group_by_category(visible):

@@ -48,7 +48,8 @@ class ClassifyTests(TempTestCase):
         )
 
     def test_raccourci_sans_cible_connue_est_une_appli(self):
-        self.assertEqual(scan.classify("Calculatrice"), scan.CATEGORY_APP)
+        self.assertEqual(scan.classify("Calculatrice"), scan.CATEGORY_WINDOWS)
+        self.assertEqual(scan.classify("Mon Outil"), scan.CATEGORY_APP)
 
     def test_dossier_de_jeux_donne_un_jeu(self):
         self.assertEqual(scan.classify("Super Jeu", r"G:\Games\Super Jeu\jeu.exe"), scan.CATEGORY_GAME)
@@ -56,14 +57,31 @@ class ClassifyTests(TempTestCase):
             scan.classify("Hades", r"D:\SteamLibrary\steamapps\common\Hades\hades.exe"), scan.CATEGORY_GAME
         )
 
-    def test_un_launcher_range_dans_un_dossier_de_jeux_reste_une_appli(self):
+    def test_un_launcher_range_dans_un_dossier_de_jeux_reste_un_launcher(self):
         client = r"C:\Riot Games\Riot Client\RiotClientServices.exe"
-        self.assertEqual(scan.classify("Riot Client", client), scan.CATEGORY_APP)
+        self.assertEqual(scan.classify("Riot Client", client), scan.CATEGORY_LAUNCHER)
 
     def test_appli_ordinaire(self):
         self.assertEqual(
             scan.classify("Notepad++", r"C:\Program Files\Notepad++\notepad++.exe"), scan.CATEGORY_APP
         )
+
+    def test_sous_categories_d_applis(self):
+        self.assertEqual(scan.classify("Steam", r"C:\Program Files (x86)\Steam\steam.exe"), scan.CATEGORY_LAUNCHER)
+        self.assertEqual(scan.classify("Git Bash", r"C:\Program Files\Git\git-bash.exe"), scan.CATEGORY_DEV)
+        self.assertEqual(
+            scan.classify("x64 Native Tools Command Prompt for VS 2022", r"C:\Windows\System32\cmd.exe"),
+            scan.CATEGORY_DEV,
+        )
+        self.assertEqual(
+            scan.classify("Gestionnaire des taches", r"C:\Windows\System32\taskmgr.exe"), scan.CATEGORY_WINDOWS
+        )
+        self.assertEqual(scan.classify("Un outil maison", r"C:\Windows\System32\outil.exe"), scan.CATEGORY_WINDOWS)
+        self.assertEqual(scan.classify("Brave", r"C:\Program Files\Brave\brave.exe"), scan.CATEGORY_APP)
+
+    def test_nom_sans_numero_de_doublon(self):
+        self.assertEqual(scan.base_name("Outil (2)"), "outil")
+        self.assertEqual(scan.base_name("Python 3.10 (64-bit)"), "python 3.10 (64-bit)")
 
     def test_moteur_unity_donne_un_jeu(self):
         self.touch(r"Indie\UnityPlayer.dll")
@@ -293,6 +311,12 @@ class StateAndFilterTests(TempTestCase):
         visibles = scan.visible_candidates([outil, jeu], set(), {"ignored": set(), "seen": set()})
         self.assertEqual(scan.count_new(visibles), 1)
 
+    def test_outils_windows_et_autres_ne_comptent_pas_mais_le_developpement_oui(self):
+        windows = self.jeu("Panneau", r"C:\x\p.exe", scan.CATEGORY_WINDOWS)
+        dev = self.jeu("Git", r"C:\x\g.exe", scan.CATEGORY_DEV)
+        visibles = scan.visible_candidates([windows, dev], set(), {"ignored": set(), "seen": set()})
+        self.assertEqual(scan.count_new(visibles), 1)
+
     def test_sections_par_categorie_triees_par_nom(self):
         b = self.jeu("b jeu", r"C:\b.exe", scan.CATEGORY_GAME)
         a = self.jeu("A jeu", r"C:\a.exe", scan.CATEGORY_GAME)
@@ -300,8 +324,9 @@ class StateAndFilterTests(TempTestCase):
         sections = scan.group_by_category([b, appli, a])
         self.assertEqual([s[0] for s in sections], list(scan.CATEGORIES))
         self.assertEqual([j["name"] for j in sections[0][1]], ["A jeu", "b jeu"])
-        self.assertEqual([j["name"] for j in sections[1][1]], ["Appli"])
-        self.assertEqual(sections[2][1], [])
+        self.assertEqual([j["name"] for j in sections[2][1]], ["Appli"])
+        self.assertEqual(sections[1][1], [])
+        self.assertEqual(sections[5][1], [])
 
 
 if __name__ == "__main__":

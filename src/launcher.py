@@ -1,6 +1,6 @@
 """Application Launcher - lance n'importe quelle appli ou jeu depuis une seule fenetre.
 
-Version 0.5 : detection automatique des applis et jeux a chaque ouverture (scan leger en
+Version 0.6 : detection automatique des applis et jeux a chaque ouverture (scan leger en
 arriere-plan), classes en jeux / applis / autres, proposes dans la fenetre "Nouveautes".
 """
 
@@ -14,7 +14,7 @@ from tkinter import filedialog, messagebox, ttk
 import app_scanner
 import game_launchers
 
-__version__ = "0.5"
+__version__ = "0.6"
 APP_TITLE = f"Application Launcher v{__version__}"
 
 FILETYPES = [

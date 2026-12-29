@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.6 - 2026-12-29
+
+Un meilleur tri dans la fenetre Nouveautes.
+
+- Les applis detectees sont rangees en **six categories** au lieu de trois :
+  **Jeux**, **Launchers** (Steam, Battle.net, Epic, Ubisoft Connect, EA, Riot Client, Roblox...),
+  **Applis** (navigateur, Discord, 7-Zip, NVIDIA App...), **Developpement** (Git, Python, Node.js,
+  Visual Studio, MSYS2, invites de commandes de Visual Studio...), **Outils Windows**
+  (panneau de configuration, gestionnaire des taches, Paint, PowerShell...) et **Autres**
+  (desinstallateurs, mises a jour, documentation, sites web).
+- Les doublons du genre « Outil » et « Outil (2) » sont fusionnes.
+- Les **Outils Windows** et les **Autres** ne comptent pas dans « Nouveautes (N) » et ne sont jamais coches d'avance.
+- Sur un PC de test (141 elements trouves) : 10 jeux, 8 launchers, 16 applis, 34 developpement,
+  40 outils Windows, 33 autres. Avant, 108 elements etaient melanges dans « Applis ».
+- 114 tests automatiques.
+
+Limites connues :
+
+- Le classement reste une estimation : par exemple Visual Studio Installer et Roblox Studio sont ranges
+  dans « Autres ». On peut toujours cocher ce qu'on veut a la main.
+- Pas encore de tri par colonne ni de colonne « Categorie » dans la liste principale.
+
+Prevu ensuite :
+
+- v0.7 : apparence (themes de couleurs et de formes, style plus arrondi), logo personnalise.
+- v0.8 : installateur Windows et connexion facultative aux comptes (Steam, Epic) pour voir
+  aussi les jeux non installes. Cette partie est en reflexion et rien n'est decide.
+
 ## v0.5 - 2026-12-29
 
 Detection automatique des applis et jeux, a chaque ouverture.
